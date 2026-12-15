@@ -1,0 +1,122 @@
+; Pure Kotoba S-form Companion Ontology for cloud-itonami/app-itonami-cloud-itonami-isco-7224
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology cloud.itonami.metalpolishingworkshopscheduling.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:as-of "2026-12-15")
+  (:authority "cloud-itonami/app-itonami-cloud-itonami-isco-7224")
+  (:iri-base "https://itonami.cloud/ns/metal-polishing-workshop-scheduling#")
+
+  (class :metal-polishing-workshop-scheduling/WorkshopCrew
+    (:extends [:kotoba/Resource])
+    (:implements [:metal-polishing-workshop-scheduling/DomainGovernedArtifact])
+    (:primary-key :metal-polishing-workshop-scheduling/entityId)
+    (:required [:metal-polishing-workshop-scheduling/entityId :metal-polishing-workshop-scheduling/crewName :metal-polishing-workshop-scheduling/iscoCode :metal-polishing-workshop-scheduling/memberCount :metal-polishing-workshop-scheduling/activeStatus :metal-polishing-workshop-scheduling/lastUpdated])
+    (:invariant "Every GovernorDecision must pass through the :govern phase before reaching :decide; no decision may bypass governor review.")
+    (:meaning "governor"))
+
+  (class :metal-polishing-workshop-scheduling/PolishingTask
+    (:extends [:kotoba/Resource])
+    (:implements [:metal-polishing-workshop-scheduling/DomainGovernedArtifact])
+    (:primary-key :metal-polishing-workshop-scheduling/entityId)
+    (:required [:metal-polishing-workshop-scheduling/entityId :metal-polishing-workshop-scheduling/taskType :metal-polishing-workshop-scheduling/estimatedDurationMinutes :metal-polishing-workshop-scheduling/priorityLevel :metal-polishing-workshop-scheduling/completionStatus :metal-polishing-workshop-scheduling/scheduledStart])
+    (:invariant "The actor pipeline must follow the sequence :intake -> :advise -> :govern -> :decide -> :commit with :request-approval as the escalation bra")
+    (:meaning "actor"))
+
+  (class :metal-polishing-workshop-scheduling/SupplyOrder
+    (:extends [:kotoba/Resource])
+    (:implements [:metal-polishing-workshop-scheduling/DomainGovernedArtifact])
+    (:primary-key :metal-polishing-workshop-scheduling/entityId)
+    (:required [:metal-polishing-workshop-scheduling/entityId :metal-polishing-workshop-scheduling/materialCategory :metal-polishing-workshop-scheduling/quantityOrdered :metal-polishing-workshop-scheduling/unitCost :metal-polishing-workshop-scheduling/fulfilledStatus :metal-polishing-workshop-scheduling/orderDate])
+    (:invariant "AuditLedgerEntry records are append-only and immutable; no existing entry may be modified or deleted after recording.")
+    (:meaning "ledger"))
+
+  (class :metal-polishing-workshop-scheduling/GovernorDecision
+    (:extends [:kotoba/Resource])
+    (:implements [:metal-polishing-workshop-scheduling/DomainGovernedArtifact])
+    (:primary-key :metal-polishing-workshop-scheduling/entityId)
+    (:required [:metal-polishing-workshop-scheduling/entityId :metal-polishing-workshop-scheduling/decisionOutcome :metal-polishing-workshop-scheduling/governorVersion :metal-polishing-workshop-scheduling/riskScore :metal-polishing-workshop-scheduling/requiresApproval :metal-polishing-workshop-scheduling/decidedAt])
+    (:invariant "A PolishingTask cannot transition to completionStatus=true unless all linked SupplyOrders have fulfilledStatus=true.")
+    (:meaning "supply"))
+
+  (class :metal-polishing-workshop-scheduling/AuditLedgerEntry
+    (:extends [:kotoba/Resource])
+    (:implements [:metal-polishing-workshop-scheduling/DomainGovernedArtifact])
+    (:primary-key :metal-polishing-workshop-scheduling/entityId)
+    (:required [:metal-polishing-workshop-scheduling/entityId :metal-polishing-workshop-scheduling/actorPhase :metal-polishing-workshop-scheduling/eventPayload :metal-polishing-workshop-scheduling/checksumHash :metal-polishing-workshop-scheduling/immutableFlag :metal-polishing-workshop-scheduling/recordedAt])
+    (:invariant "An AdvisorRecommendation with confidenceScore below 0.5 must not be adoptedFlag=true without explicit human approval escalation.")
+    (:meaning "advisor"))
+
+  (class :metal-polishing-workshop-scheduling/AdvisorRecommendation
+    (:extends [:kotoba/Resource])
+    (:implements [:metal-polishing-workshop-scheduling/DomainGovernedArtifact])
+    (:primary-key :metal-polishing-workshop-scheduling/entityId)
+    (:required [:metal-polishing-workshop-scheduling/entityId :metal-polishing-workshop-scheduling/recommendationText :metal-polishing-workshop-scheduling/confidenceScore :metal-polishing-workshop-scheduling/advisorModelVersion :metal-polishing-workshop-scheduling/adoptedFlag :metal-polishing-workshop-scheduling/generatedAt])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "A recommendation produced by the MetalPolisherAdvisor during the :advise phase of the actor pipeline."))
+
+  (relation :metal-polishing-workshop-scheduling/crewAssignedTasks
+    (:from :metal-polishing-workshop-scheduling/WorkshopCrew)
+    (:to :metal-polishing-workshop-scheduling/PolishingTask)
+    (:foreign-key :metal-polishing-workshop-scheduling/entityId))
+
+  (relation :metal-polishing-workshop-scheduling/taskRequiresSupply
+    (:from :metal-polishing-workshop-scheduling/PolishingTask)
+    (:to :metal-polishing-workshop-scheduling/SupplyOrder)
+    (:foreign-key :metal-polishing-workshop-scheduling/entityId))
+
+  (relation :metal-polishing-workshop-scheduling/governorReviewsDecision
+    (:from :metal-polishing-workshop-scheduling/GovernorDecision)
+    (:to :metal-polishing-workshop-scheduling/AuditLedgerEntry)
+    (:foreign-key :metal-polishing-workshop-scheduling/entityId))
+
+  (relation :metal-polishing-workshop-scheduling/advisorInfluencesGovernor
+    (:from :metal-polishing-workshop-scheduling/AdvisorRecommendation)
+    (:to :metal-polishing-workshop-scheduling/GovernorDecision)
+    (:foreign-key :metal-polishing-workshop-scheduling/entityId))
+
+  (relation :metal-polishing-workshop-scheduling/crewRequestsSupply
+    (:from :metal-polishing-workshop-scheduling/WorkshopCrew)
+    (:to :metal-polishing-workshop-scheduling/SupplyOrder)
+    (:foreign-key :metal-polishing-workshop-scheduling/entityId))
+
+  (action :metal-polishing-workshop-scheduling/register-workshop-crew
+    (:target :metal-polishing-workshop-scheduling/WorkshopCrew)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Registers a new metal polishing, grinding, or sharpening crew into the ontology with ISCO-08 7224 alignment."))
+
+  (action :metal-polishing-workshop-scheduling/schedule-polishing-task
+    (:target :metal-polishing-workshop-scheduling/PolishingTask)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Creates and schedules a new polishing, grinding, or sharpening task with priority and duration estimates."))
+
+  (action :metal-polishing-workshop-scheduling/submit-supply-order
+    (:target :metal-polishing-workshop-scheduling/SupplyOrder)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Submits a new supply order for abrasive materials, coolants, or protective gear needed for workshop operations."))
+
+  (action :metal-polishing-workshop-scheduling/record-governor-decision
+    (:target :metal-polishing-workshop-scheduling/GovernorDecision)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Records a governance decision from the MetalPolisherGovernor including risk score and approval requirements."))
+
+  (action :metal-polishing-workshop-scheduling/append-audit-entry
+    (:target :metal-polishing-workshop-scheduling/AuditLedgerEntry)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Appends an immutable audit ledger entry capturing a state transition or pipeline event."))
+
+  (action :metal-polishing-workshop-scheduling/generate-advisor-recommendation
+    (:target :metal-polishing-workshop-scheduling/AdvisorRecommendation)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Produces a new recommendation from the MetalPolisherAdvisor for downstream governance review."))
+
+)
